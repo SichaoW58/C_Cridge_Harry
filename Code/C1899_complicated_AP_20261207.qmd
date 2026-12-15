@@ -1,0 +1,2249 @@
+---
+title: "Multi-center clinical experience in dogs with complicated acute pancreatitis treated with and without fuzapladib sodium"
+author: 
+  - name: Sichao Wang
+    degrees: PhD
+    email: wangsic1@msu.edu
+    affiliations: 
+      - name: Michigan State University, Center for Statistical Training and Consulting
+date: "`r format(Sys.time(), '%Y-%m-%d, %H:%M:%S %Z')`"
+title-block-banner: "#01665e"
+format: 
+  html: 
+    toc: true 
+    toc-depth: 4
+    toc-location: left 
+    number-sections: true
+    number-depth: 4
+    code-fold: false 
+    code-tools: false 
+    embed-resources: true 
+    theme: default 
+css: idastyle.css
+execute: 
+  eval: true 
+  echo: false #fenced
+  output: true 
+  message: false 
+  warning: false 
+  error: false 
+  include: true 
+knitr:
+  opts_chunk:
+    out.width: "150%"
+bibliography: references.bib
+editor:
+  markdown:
+    wrap: sentence
+---
+
+# Project Overview:
+
+Title: Multi-center clinical experience in dogs with complicated acute pancreatitis treated with and without fuzapladib sodium
+
+Project PI's:
+
+<p>
+
+-   Cridge, Harry <cridgeh1@msu.edu>
+-   Lim, Sue Yee <slim@cvm.tamu.edu>
+
+</p>
+
+
+<h3>Primary Objective:</h3>
+
+<p>**The objective of this study is to describe the comorbidities, survival, and duration of hospitalization in dogs with complicated acute pancreatitis (cAP) treated with fuzapladib sodium, comparing them to historical controls receiving standard of care (without fuzapladib sodium).**</p>
+
+<h3>Secondary Objective:</h3>
+
+<p>**The secondary objective of this study is to -.**</p>
+
+
+
+<h3>Key references:</h3>
+
+There are a few key references for this report: @, @ and @.
+
+**To save space here, please refer to the protocol.**
+
+::: {.callout-note title="Project Updates" collapse="false"}
+-   2026-4-3: Received the data from client. Started to clean and process the data.
+
+:::
+```{r}
+#| label: load-packages
+#| include: false
+
+pacman::p_load(## file folder setup
+               fs,   # creat folder dir_create()
+               here, # easy to do cross reference in the project.
+               ## Data step
+               readr,
+               readxl, # read_excel()
+               tidyverse,
+               janitor,
+               ## IDA
+               Hmisc,
+               naniar, ## for missing data 
+               VIM, ## for missing data 
+               ## Model
+               meta,
+               metafor,
+               dmetar, #for find.outliers()
+               
+               lme4,
+               glmmTMB,
+               splines, #for bs() term
+               survival,
+               coxme,
+               riskRegression,
+               performance,
+               logistf,
+               DHARMa, #use simulatResiduals()
+               broom,
+               emmeans,
+
+               #Imputation
+               mice,
+
+              #Bayesian
+               brm,
+
+
+
+               ## result reporting
+               ### graph
+               ggplot2,
+               ### table
+               gt,
+               gtsummary,
+               knitr,        # for kable()
+               sjPlot,      # tab_model()
+               gtExtras, # for get table theme like gt_theme_538()
+               patchwork,
+               ggnewscale,
+
+              #inverse probability weighting
+               adjustedCurves,
+               WeightIt,
+               cobalt,
+               pammtools,
+
+               MASS
+
+               )
+
+
+set.seed(42004063)
+
+###################### color scales
+
+gg_color_hue <- function(n) {
+  hues = seq(15, 375, length = n + 1)
+  hcl(h = hues, l = 65, c = 100)[1:n]
+}
+
+colshue = gg_color_hue(10)
+
+#plot(1:10, pch = 16, cex = 2, col = colshue)
+
+library(scales)
+hex <- hue_pal()(6)
+
+
+###### colorblind colors
+
+# colorbrewer
+colsbrewer=c("#8c510a", "#d8b365", "#5ab4ac", "#01665e")
+
+# Okabe-Ito
+cols10<-c("#E69F00","#0072B2","#D55E00","#009E73","#F5C710","#56B4E9","#CC79A7","#999999","#000000","#01665e")
+
+
+
+#https://cran.r-project.org/web/packages/colorBlindness/vignettes/colorBlindness.html
+
+```
+
+```{r}
+#| label: setup-folder
+#| eval: false
+
+# create the default folder/subfolder
+
+dir_create(here("Data"))  # store raw data, clean data. 
+dir_create(here("Data/Source"))  
+dir_create(here("Data/Clean")) 
+
+dir_create(here("Documents"))  # all the docs
+dir_create(here("Code"))       # r code
+dir_create(here("E-mails"))    # correspondence
+
+# Declare location of this script relative to the project root directory.
+here::i_am(path = "Code/Tonometer reliability (C1231).qmd")  #save the qmd under code first and run this line.
+
+# dir_ls()    # briefly check
+# dir_tree()  # Show the tree, not necessary, takes time.
+# dir_tree("Data")
+
+```
+
+```{r}
+#| label: import-data
+#| include: false
+
+## Use gender as an example first.
+
+df0 <- read_excel(here("Data/Source/Complicated AP_ALL_4.3.26_sent to HC SCW.xlsx"), 
+    sheet = "Raw Data - combined", range= "A2:CZ92",na = c("", "n/a", "N/A"))  |> 
+  clean_names()  |> 
+  rename(breed = breed_akc_name,
+         gender=gender_mn_mi_fs_fi,
+         hosp_transfer_date=date_of_hospitalization_transfer_for_pancreatitis_mm_dd_yy,
+         pancreatitis_diagnosis_date=date_of_pancreatitis_diagnosis_mm_dd_yy,
+         discharge_date=date_of_discharge_or_death_euthanasia_mm_dd_yy,
+         follow_up_status=follow_up,
+         follow_up_duration=duration_of_known_follow_up_days_0_if_no_follow_up_or_if_patient_died_euthanized_in_hospital,
+         reason_euthanasia=reason_for_euthanasia_if_known,
+         diagnosed_with_pancreatitis_date=date_diagnosed_with_pancreatitis_mm_dd_yy,
+         fuzapladib_start_date=if_received_fuzapladib_state_date_fuzapladib_was_started_mm_dd_yy,
+         tfuzapladib2diagnosis=days_between_fuzapladib_and_pancreatitis_diagnosis,
+         doses=how_many_doses_of_fuzapladib_given,
+         clinical_signs_pancreatitis=clinical_signs_of_pancreatitis_y_n,
+         diagnostic_test=spec_c_pl_idexx_catalyst_pl_other_dggr_assays,
+         aus_ct_evidence=aus_ct_evidence_of_pancreatitis,
+         evidence=if_y_which,
+         recent_surgery_score=minor_0_major_1_31,
+         gastrointestinal_score=minor_0_major_1_33,
+         nephro_urology_score=minor_0_major_1_35,
+         hepatobiliary_score=minor_0_major_1_37,
+         endocrine_score=minor_0_major_1_39,
+         coagulopathy_score=minor_0_major_1_41,
+         cardiac_score=minor_0_major_1_43,
+         respiratory_score=minor_0_major_1_45,
+         muskuloskeletal_score=minor_0_major_1_47,
+         nervous_score=minor_0_major_1_49,
+         opthalmologic_score=minor_0_major_1_51,
+         infection_inflammation_score=minor_0_major_1_53,
+         hyperlipidemia_score=minor_0_major_1_55,
+         neoplasia_score=minor_0_major_1_57,
+         immunological_score=minor_0_major_1_59,
+         reproductive_score=minor_0_major_1_61,
+         hematology_score=minor_0_major_1_63,
+         trauma_score=minor_0_major_1_65,
+         dermatology_score=minor_0_major_1_67,
+         metabolic_hypo_hyperglycemia_score=minor_0_major_1_69,
+         cbc_date_prior=date_mm_dd_yy_71,
+         tfuzapladib2cbc_prior=days_between_cbc_and_fuzapladib_72,
+         wbc_prior=wbc_x_10_3_u_l_73,
+         neutrophils_prior=neutrophils_u_l_74,
+         bands_prior=bands_u_l_75,
+         metamyelocytes_prior=metamyelocytes_0_u_l_76,
+         toxic_changes_prior=toxic_changes_77,
+         dohle_bodies_prior=dohle_bodies_78,
+         thrombocytes_prior=thrombocytes_u_l_79,
+         platelet_prior=platelet_on_smear_80,
+         machine_state_prior=machine_state_81,
+         cbc_date_after=date_mm_dd_yy_82,
+         tfuzapladib2cbc_after=days_between_cbc_and_fuzapladib_83,
+         wbc_after=wbc_x_10_3_u_l_84,
+         neutrophils_after=neutrophils_u_l_85,
+         bands_after=bands_u_l_86,
+         metamyelocytes_after=metamyelocytes_0_u_l_87,
+         toxic_changes_after=toxic_changes_88,
+         dohle_bodies_after=dohle_bodies_89,
+         thrombocytes_after=thrombocytes_u_l_90,
+         platelet_after=platelet_on_smear_91,
+         machine_state_after=machine_state_92,
+          chem_date_prior=date_mm_dd_yy_93,
+         tfuzapladib2chem_prior=days_between_chem_and_fuzapladib_94,
+          alt_prior=alt_u_l_95,
+         alp_prior=alp_u_l_96,
+         tbil_prior=tbil_mg_d_l_97,
+         machine_state_chem_prior=machine_state_98,
+         chem_date_after=date_mm_dd_yy_99,
+         tfuzapladib2chem_after=days_between_chem_and_fuzapladib_100,
+         alt_after=alt_u_l_101,
+         alp_after=alp_u_l_102,
+         tbil_after=tbil_mg_d_l_103,
+         machine_state_chem_after=machine_state_104
+        )
+
+df1 <- df0 |>
+  mutate(across(ends_with("_score"), ~ case_when(
+    is.na(.) ~ 0,
+    . == 0 ~ 1,
+    . == 1 ~ 2,
+    TRUE ~ .
+  ), .names = "{.col}2")) |>
+  mutate(across(ends_with("_score"), ~ case_when(
+    . == 0 ~ 1,
+    . == 1 ~ 2,
+    TRUE ~ .
+  )))  |> 
+  mutate(treatment_group=ifelse(case==1,"case","control")) |>
+  mutate(composite_comorbidity_score=rowSums(pick(ends_with("_score")), na.rm = TRUE)) |>
+  mutate(across(c("recent_surgery","gastrointestinal","nephro_urology","hepatobiliary","endocrine","coagulopathy","cardiac","respiratory","muskuloskeletal","nervous","opthalmologic","infection_inflammation","hyperlipidemia","neoplasia","immunological","reproductive","hematology","trauma","dermatology","metabolic_hypo_hyperglycemia"), ~ case_when(
+    is.na(.) ~ "0",
+    . == 1 ~ "1",
+    TRUE ~ as.character(.)
+  ))) |> 
+  mutate(patient_no = as.character(patient_no))
+
+df2 <- df1 |>
+  mutate(chem_date_after = as.Date(as.numeric(chem_date_after), origin = "1899-12-30")) |> 
+  mutate(death_hospital = case_when(
+    follow_up_status %in% c("Euthanized", "Dead") & follow_up_duration == 0 ~ "Dead",
+    TRUE ~ "Alive"
+  ))
+# saveRDS(df2 , file = here("Data/Clean/Dat_clean.rds"))
+```
+
+# Initial Data Analysis (IDA)
+
+The aim of IDA is to examine data properties to ensure transparency and integrity of preconditions to conduct appropriate statistical analyses and correct interpretation of the results to answer pre-defined research questions.
+
+**Some Notes about data:**
+- Breed has 55 distinct values. We will need to collapse them into more broad categories if we want to summarize it.
+- For all the cormorbidity variables, convert NA to "0" and 1 to "1".
+- For all the cormorbidity score variables, convert 0 to 1 and 1 to 2. Then we can sum them up to get a composite comorbidity score.
+- prior chem date: patient 88 has a date of 4/1122. This is likely a typo. I will change it to 4/11/22.
+- There are only 4 patients with Dead status and they are all in control group. This will make the analysis of time to death very difficult. We will need to consider to use a composite outcome of death and euthanasia. 
+
+
+
+
+------------------------------------------------------------------------
+
+```{r}
+#| label: ida-load-cleandata
+#| include: false
+
+df_ida <- readRDS(here("Data/Clean/Dat_clean.rds")) 
+
+df_ida <- df_ida |> 
+mutate(bands_prior = as.numeric(bands_prior),
+       bands_after = as.numeric(bands_after)
+       )
+
+```
+
+```{r}
+#| label: ida-variables-grouping
+#| include: false
+
+# This section meant to group variables according to their purpose in the analysis or how client defined.
+## Below is more client defined grouping based on my understanding.
+
+
+demog_vars<-c("institution","age_years","breed","weight_kg","gender")  # Democratic variables to characterize patients. 
+
+clinical_vars<-c("reason_euthanasia","clinical_signs_pancreatitis","diagnostic_test","pancreatic_lipase_value","crp","aus_ct_evidence"                    ,"evidence")  #
+
+comorbidity_vars<-c("recent_surgery","gastrointestinal","nephro_urology","hepatobiliary","endocrine","coagulopathy","cardiac","respiratory","muskuloskeletal","nervous","opthalmologic","infection_inflammation","hyperlipidemia","neoplasia","immunological","reproductive","hematology","trauma","dermatology","metabolic_hypo_hyperglycemia") 
+
+comorbidity_score_vars<-c("recent_surgery_score","gastrointestinal_score","nephro_urology_score","hepatobiliary_score","endocrine_score","coagulopathy_score","cardiac_score","respiratory_score","muskuloskeletal_score","nervous_score","opthalmologic_score","infection_inflammation_score","hyperlipidemia_score","neoplasia_score","immunological_score","reproductive_score","hematology_score","trauma_score","dermatology_score","metabolic_hypo_hyperglycemia_score","composite_comorbidity_score", "mcai_score") 
+
+comorbidity_score2_vars<-c("recent_surgery_score2","gastrointestinal_score2","nephro_urology_score2","hepatobiliary_score2","endocrine_score2","coagulopathy_score2","cardiac_score2","respiratory_score2","muskuloskeletal_score2","nervous_score2","opthalmologic_score2","infection_inflammation_score2","hyperlipidemia_score2","neoplasia_score2","immunological_score2","reproductive_score2","hematology_score2","trauma_score2","dermatology_score2","metabolic_hypo_hyperglycemia_score2","composite_comorbidity_score2") 
+
+cbc_vars<-c("wbc_prior","neutrophils_prior","bands_prior","metamyelocytes_prior","toxic_changes_prior","dohle_bodies_prior","thrombocytes_prior","platelet_prior","machine_state_prior","wbc_after","neutrophils_after","bands_after","metamyelocytes_after","toxic_changes_after","dohle_bodies_after","thrombocytes_after","platelet_after","machine_state_after")
+
+
+chem_vars<-c("alt_prior","alp_prior","tbil_prior","machine_state_chem_prior","alt_after","alp_after","tbil_after","machine_state_chem_after")
+
+date_vars<- c("hosp_transfer_date"             ,"pancreatitis_diagnosis_date", "discharge_date"                 ,"diagnosed_with_pancreatitis_date",
+              "fuzapladib_start_date"          ,"cbc_date_prior"                ,"cbc_date_after"                 ,"chem_date_prior"                ,"chem_date_after" ,"follow_up_date")
+
+
+t2event_vars <- c("tfuzapladib2diagnosis","tfuzapladib2cbc_prior","tfuzapladib2cbc_after","tfuzapladib2chem_prior","tfuzapladib2chem_after","follow_up_duration","days_of_hospitalization")
+
+outcome_vars <- c("follow_up_status","death_hospital","days_of_hospitalization")
+
+
+```
+
+
+## IDA: Univariable descriptions
+
+### Demographic variables
+
+```{r }
+#| label: ida-describe-vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(demog_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+Note:
+
+1. Breed has 55 distinct values. We will need to collapse them into more broad categories if we want to summarize it.
+
+### Clinical variables
+
+```{r }
+#| label: ida-describe-clinical_vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(clinical_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+Note:
+
+1. pancreatic_lipase_value has abnormal as cell values. If we want to summarize it, we will need to convert it to numeric and handle the abnormal values.
+
+### Comorbidity variables
+
+```{r }
+#| label: ida-describe-comorbidity_vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(comorbidity_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+Note:
+
+1. For all the cormorbidity variables, convert NA to "0" and 1 to "1".
+
+
+### Comorbidity score variables
+
+```{r }
+#| eval: false
+
+
+##| label: ida-describe-comorbidity_score_vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(comorbidity_score_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+```{r }
+#| label: ida-describe-comorbidity_score2_vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(comorbidity_score2_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+### Time to event variables
+
+```{r }
+#| label: ida-describe-t2event_vars
+
+d <- df_ida |> 
+  dplyr::select(any_of(t2event_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+Note:
+
+1. the distribution of composite_comorbidity_score is roughly normal. 
+
+
+
+```{r }
+#| eval: false
+
+g1<-ggplot(df_ida, aes(x=week, y=distance_moved))+geom_point(alpha=0.5)+geom_smooth(se=F)+theme_bw()
+
+g2<-ggplot(df_ida, aes(x=week, y=velocity_min))+geom_point(alpha=0.5)+geom_smooth(se=F)+theme_bw()
+
+g3<-ggplot(df_ida, aes(x=vasopressor_duration))+geom_histogram(bins=100)+theme_bw()
+
+cowplot::plot_grid( g1, g2, g3,  ncol=2) 
+
+
+```
+
+
+## IDA: Multivariable descriptions
+
+We will summarize the variables by groups (infection vs control) and week. We will not do hypothesis testing here, but just look at the descriptive statistics to see if there are any differences between groups and weeks.
+
+### Demographic variables
+
+
+```{r }
+#| label: tbl-ida-multi-compare-variables
+#| tbl-cap: "Demographic variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(demog_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Demographic variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+### Clinical variables
+
+```{r }
+#| label: tbl-ida-multi-clinical-variables
+#| tbl-cap: "Clinical variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(clinical_vars[-c(1,4)], collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Clinical variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+### Comorbidity variables
+
+```{r }
+#| label: tbl-ida-multi-comorbidity-variables
+#| tbl-cap: "Comorbidity variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(comorbidity_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Comorbidity variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+
+### Comorbidity score variables
+
+```{r }
+#| eval: false
+
+##| label: tbl-ida-multi-comorbidity-score-variables
+##| tbl-cap: "Comorbidity score variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(comorbidity_score_vars[-9], collapse = " + "), "~ treatment_group"))
+
+# muskuloskeletal_score
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Comorbidity score variables by treatment groups',
+  exclude1 = FALSE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+
+
+```{r }
+#| label: tbl-ida-multi-comorbidity-score2-variables
+#| tbl-cap: "Comorbidity score variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(c(comorbidity_score2_vars[-21],"composite_comorbidity_score","mcai_score"), collapse = " + "), "~ treatment_group"))
+
+# muskuloskeletal_score
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Comorbidity score variables by treatment groups',
+  exclude1 = FALSE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+Muskuloskeletal_score only apear in control group, and 3 of the scores are all minor. All the proportion and counts are for score=2, which means the comorbidity is major. 
+
+
+### Time to event variables
+```{r }
+#| label: tbl-ida-multi-t2event-variables
+#| tbl-cap: "Time to event variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(t2event_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Time to event variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+### CBC variables
+```{r }
+#| label: tbl-ida-multi-cbc-variables
+#| tbl-cap: "CBC variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(cbc_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'CBC variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+
+### chemistry variables
+```{r }
+#| label: tbl-ida-multi-chem-variables
+#| tbl-cap: "Chemistry variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(chem_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Chemistry variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+
+
+
+
+
+### Outcome variables
+
+```{r }
+#| label: tbl-ida-multi-outcome-variables
+#| tbl-cap: "Outcome variables by treatment groups"
+
+
+Sformula <- as.formula(paste(paste(outcome_vars, collapse = " + "), "~ treatment_group"))
+
+s <-  Hmisc::summaryM(Sformula, data=df_ida,overall=TRUE, test = TRUE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Outcome variables by treatment groups',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+There are less death in hospital than the final follow up status. Some patients were euthanized or died after discharge.
+
+
+# Visualization
+
+
+## Swimmer plot of clinical course for each patient
+
+
+
+::: {.panel-tabset}
+
+### For case patients
+
+```{r}
+#| label: fig-swimmer-plot-case
+#| fig-cap: "Swimmer plot of clinical course for case patients"
+
+df_long <- df_ida |> 
+  dplyr::select("patient_no","treatment_group","follow_up_status","death_hospital","follow_up_duration","institution",date_vars[-10]) |> 
+  mutate(follow_up_date = discharge_date + days(follow_up_duration)) |> 
+  pivot_longer(cols = date_vars, names_to = "event_type", values_to = "event_date") |> 
+  group_by(patient_no) |> 
+  # arrange(as.numeric(study_id),event_date) |>
+  mutate(event_type = str_replace(event_type, "_date", "")) |> 
+  left_join(df_ida|> dplyr::select(patient_no,hosp_transfer_date), by = "patient_no") |> 
+  mutate(days_since_admit = as.numeric(difftime(event_date, hosp_transfer_date, units = "days")))  |>
+  mutate(follow_up_time = as.numeric(difftime(max(event_date, na.rm = TRUE), min(event_date, na.rm = TRUE), units = "days")))  |> 
+  ungroup()|> 
+  arrange(follow_up_time)
+  
+
+#
+
+
+
+#9 event types:
+
+
+
+df_subset1 <- df_long |>
+  filter(treatment_group == "case",event_type!="follow_up")
+
+
+  # filter(study_id %in% levels(factor(study_id))[1:40])
+
+
+# label_colors <- df_subset1 |>
+#   select(study_id, ambig_time_to_presentation,line_start) |>
+#   distinctprolonged_presentation
+#   arrange(desc(line_start))|> 
+#   mutate(label_col = ifelse(ambig_time_to_presentation == "Yes", "#D91E18", "black")) |>
+#   pull(label_col)
+
+
+cols_status <- c("Dead" = "#E41A1C", "Lost to follow up" = "#379ab8", "Alive" = "#4DAF4A","Euthanized" = "#a34e98")
+
+cols_hospital  <- c("Dead" = "#a34e98", "Alive" = "#FF7F00")
+# cols_ambi <- c("Yes" = "#000000", "No" = "#D2D7D3")
+
+# 3. Define Clinical Aesthetics
+# Vibrant colors for Emphasized events, Muted Greys for Secondary
+cols_event <- c(
+  "hosp_transfer"               = "#D91E18", # Bold Red (Emphasize)
+  "discharge"        = "#2980B9", # Bold Blue (Emphasize)
+  "fuzapladib_start"    = "#27AE60", # Bold Green (Emphasize)
+  "follow_up" = "#F39C12", # Bold Orange (Emphasize)
+  "pancreatitis_diagnosis"             = "#8E44AD", # Purple
+  "diagnosed_with_pancreatitis"            = "#000000", # Black
+  "cbc_prior"             = "#BDC3C7", # Muted Grey
+  "cbc_after"              = "#95A5A6", # Muted Grey
+  "chem_prior"         = "#7F8C8D", # Muted Grey
+  "chem_after"              = "#D2D7D3"  # Muted Grey
+)
+
+# Shapes: Filled for Emphasis (21-25), Hollow/Symbols for Secondary (0-5)
+event_shapes <- c(
+  "hosp_transfer"              = 21, # Filled Circle
+  "discharge"        = 23, # Filled Diamond
+  "fuzapladib_start"    = 24, # Filled Triangle
+  "follow_up" = 22, # Filled Square
+  "pancreatitis_diagnosis"             = 25, # Filled Pointing Down
+  "diagnosed_with_pancreatitis" = 25, # Filled Pointing Down
+  "cbc_prior"            = 4,  # Cross (X)
+  "cbc_after"             = 1,  # Hollow Circle
+  "chem_prior"              = 0,  # Hollow Square
+  "chem_after"         = 2  # Hollow Triangle
+)
+
+# 4. Generate the Plot
+df_subset1 |> 
+ggplot( aes(y = fct_reorder(patient_no,follow_up_time,.desc = TRUE))) +
+  
+  # --- THE SWIMMER BARS ---
+  # These lines represent the timeline for each individual patient
+  geom_segment(aes(x = 0, xend = days_since_admit, yend = patient_no), 
+               color = "grey70", linewidth = 2.5) +
+  
+  # --- LEFT-SIDE INDICATORS (Baseline) ---
+  # Placed at negative X coordinates to stay left of the Y-axis labels
+  geom_point(aes(x = -5, color = follow_up_status), shape = 15, size = 5) +
+  scale_color_manual(values = cols_status, name = "Follow up status") +
+
+  new_scale_color() + # Separate scale for second indicator
+  geom_point(aes(x = -6, color = death_hospital), shape = 15, size = 5) +
+  scale_color_manual(values = cols_hospital, name = "Death in Hospital") +
+  
+  # --- EVENT POINTS ---
+  new_scale_fill() +
+  new_scale_color() +
+  geom_point(aes(x = days_since_admit, 
+                 fill = event_type, 
+                 color = event_type,
+                 shape = event_type), 
+             size = 4, stroke = 1.2) +
+  scale_fill_manual(values = cols_event, name = "Event Type") +
+  scale_color_manual(values = cols_event, name = "Event Type") +
+  scale_shape_manual(values = event_shapes, name = "Event Type") +
+  
+  # --- PLOT LAYOUT ---
+  geom_vline(xintercept = 0, linewidth = 0.8, color = "black") + # Anchor at Index
+  # Expand X-axis to include the baseline indicators
+  # scale_x_continuous(limits = c(-40, max(df_subset1$line_end, na.rm=TRUE) + 10)) +
+  
+  labs(
+    title = "Swimmer Plot (case patient)",
+    x = "Days from hospital transfer",
+    y = "Patient ID"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 8, face = "bold", color = "black"),
+    panel.grid.major.y = element_blank(), # Cleaner look for swimmer bars
+    panel.grid.minor = element_blank(),
+    legend.position = "right", 
+    legend.direction = "vertical",
+    legend.box = "vertical"
+  ) +
+  # Formatting the legend into one vertical column on the right
+# This override ensures the legend symbols are large and visible
+  guides(
+    fill = guide_legend(ncol = 1, override.aes = list(size = 4)),
+    color = guide_legend(ncol = 1),
+    shape = guide_legend(ncol = 1)
+  )
+```
+Note that most of the patients started to receive fuzapladib a few days after hospital transfer.
+
+### For control patients (with follow up time <= 500 days)
+
+We will exclude the events with extrem long time since hospital transfer.
+
+```{r}
+#| label: fig-swimmer-plot-control1
+#| fig-cap: "Swimmer plot of clinical course for control patients (follow up time <= 500 days)"
+df_subset2 <- df_long |>
+
+  filter(treatment_group == "control", follow_up_time <= 500,event_type!="follow_up")
+
+
+
+# 4. Generate the Plot
+df_subset2 |> 
+ggplot( aes(y = fct_reorder(patient_no,follow_up_time,.desc = TRUE))) +
+  
+  # --- THE SWIMMER BARS ---
+  # These lines represent the timeline for each individual patient
+  geom_segment(aes(x = 0, xend = days_since_admit, yend = patient_no), 
+               color = "grey70", linewidth = 2.5) +
+  
+  # --- LEFT-SIDE INDICATORS (Baseline) ---
+  # Placed at negative X coordinates to stay left of the Y-axis labels
+  geom_point(aes(x = -32, color = follow_up_status), shape = 15, size = 5) +
+  scale_color_manual(values = cols_status, name = "Follow up status") +
+
+    new_scale_color() + # Separate scale for second indicator
+  geom_point(aes(x = -35, color = death_hospital), shape = 15, size = 5) +
+  scale_color_manual(values = cols_hospital, name = "Death in Hospital") +
+  
+  # --- EVENT POINTS ---
+  new_scale_fill() +
+  new_scale_color() +
+  geom_point(aes(x = days_since_admit, 
+                 fill = event_type, 
+                 color = event_type,
+                 shape = event_type), 
+             size = 4, stroke = 1.2) +
+  scale_fill_manual(values = cols_event, name = "Event Type") +
+  scale_color_manual(values = cols_event, name = "Event Type") +
+  scale_shape_manual(values = event_shapes, name = "Event Type") +
+  
+  # --- PLOT LAYOUT ---
+  geom_vline(xintercept = 0, linewidth = 0.8, color = "black") + # Anchor at Index
+  # Expand X-axis to include the baseline indicators
+  # scale_x_continuous(limits = c(-40, max(df_subset2$line_end, na.rm=TRUE) + 10)) +
+  
+  labs(
+    title = "Swimmer Plot (control patient)",
+    x = "Days from hospital transfer",
+    y = "Patient ID"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 8, face = "bold", color = "black"),
+    panel.grid.major.y = element_blank(), # Cleaner look for swimmer bars
+    panel.grid.minor = element_blank(),
+    legend.position = "right", 
+    legend.direction = "vertical",
+    legend.box = "vertical"
+  ) +
+  # Formatting the legend into one vertical column on the right
+# This override ensures the legend symbols are large and visible
+  guides(
+    fill = guide_legend(ncol = 1, override.aes = list(size = 4)),
+    color = guide_legend(ncol = 1),
+    shape = guide_legend(ncol = 1)
+  )
+```
+
+### For control patients (with follow up time > 500 days)
+
+```{r}
+#| label: fig-swimmer-plot-control2
+#| fig-cap: "Swimmer plot of clinical course for control patients (follow up time > 500 days)"
+df_subset3 <- df_long |>
+
+  filter(treatment_group == "control", follow_up_time > 500,event_type!="follow_up")
+
+
+# 4. Generate the Plot
+df_subset3 |> 
+ggplot( aes(y = fct_reorder(patient_no,follow_up_time,.desc = TRUE))) +
+  
+  # --- THE SWIMMER BARS ---
+  # These lines represent the timeline for each individual patient
+  geom_segment(aes(x = 0, xend = days_since_admit, yend = patient_no), 
+               color = "grey70", linewidth = 2.5) +
+  
+  # --- LEFT-SIDE INDICATORS (Baseline) ---
+  # Placed at negative X coordinates to stay left of the Y-axis labels
+  geom_point(aes(x = -32, color = follow_up_status), shape = 15, size = 5) +
+  scale_color_manual(values = cols_status, name = "Follow up status") +
+
+    new_scale_color() + # Separate scale for second indicator
+  geom_point(aes(x = -35, color = death_hospital), shape = 15, size = 5) +
+  scale_color_manual(values = cols_hospital, name = "Death in Hospital") +
+  
+  # --- EVENT POINTS ---
+  new_scale_fill() +
+  new_scale_color() +
+  geom_point(aes(x = days_since_admit, 
+                 fill = event_type, 
+                 color = event_type,
+                 shape = event_type), 
+             size = 4, stroke = 1.2) +
+  scale_fill_manual(values = cols_event, name = "Event Type") +
+  scale_color_manual(values = cols_event, name = "Event Type") +
+  scale_shape_manual(values = event_shapes, name = "Event Type") +
+  
+  # --- PLOT LAYOUT ---
+  geom_vline(xintercept = 0, linewidth = 0.8, color = "black") + # Anchor at Index
+  # Expand X-axis to include the baseline indicators
+  # scale_x_continuous(limits = c(-40, max(df_subset2$line_end, na.rm=TRUE) + 10)) +
+  
+  labs(
+    title = "Swimmer Plot (control patient)",
+    x = "Days from hospital transfer",
+    y = "Patient ID"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 8, face = "bold", color = "black"),
+    panel.grid.major.y = element_blank(), # Cleaner look for swimmer bars
+    panel.grid.minor = element_blank(),
+    legend.position = "right", 
+    legend.direction = "vertical",
+    legend.box = "vertical"
+  ) +
+  # Formatting the legend into one vertical column on the right
+# This override ensures the legend symbols are large and visible
+  guides(
+    fill = guide_legend(ncol = 1, override.aes = list(size = 4)),
+    color = guide_legend(ncol = 1),
+    shape = guide_legend(ncol = 1)
+  )
+```
+
+Note that the 3 patients have very long follow up. We will delete the events make them have very long follow up time and plot below.
+
+
+### For control patients (exclude very long events)
+
+```{r}
+#| label: fig-swimmer-plot-control3
+#| fig-cap: "Swimmer plot of clinical course for control patients (exclude very long events)"
+df_subset4 <- df_long |>
+
+  filter(treatment_group == "control", days_since_admit <= 500,
+  event_type!="follow_up")
+
+
+
+# 4. Generate the Plot
+df_subset4 |> 
+ggplot( aes(y = fct_reorder(patient_no,follow_up_time,.desc = TRUE))) +
+  
+  # --- THE SWIMMER BARS ---
+  # These lines represent the timeline for each individual patient
+  geom_segment(aes(x = 0, xend = days_since_admit, yend = patient_no), 
+               color = "grey70", linewidth = 2.5) +
+  
+  # --- LEFT-SIDE INDICATORS (Baseline) ---
+  # Placed at negative X coordinates to stay left of the Y-axis labels
+  geom_point(aes(x = -32, color = follow_up_status), shape = 15, size = 5) +
+  scale_color_manual(values = cols_status, name = "Follow up status") +
+
+  new_scale_color() + # Separate scale for second indicator
+  geom_point(aes(x = -35, color = death_hospital), shape = 15, size = 5) +
+  scale_color_manual(values = cols_hospital, name = "Death in Hospital") +
+  
+  # --- EVENT POINTS ---
+  new_scale_fill() +
+  new_scale_color() +
+  geom_point(aes(x = days_since_admit, 
+                 fill = event_type, 
+                 color = event_type,
+                 shape = event_type), 
+             size = 4, stroke = 1.2) +
+  scale_fill_manual(values = cols_event, name = "Event Type") +
+  scale_color_manual(values = cols_event, name = "Event Type") +
+  scale_shape_manual(values = event_shapes, name = "Event Type") +
+  
+  # --- PLOT LAYOUT ---
+  geom_vline(xintercept = 0, linewidth = 0.8, color = "black") + # Anchor at Index
+  # Expand X-axis to include the baseline indicators
+  # scale_x_continuous(limits = c(-40, max(df_subset2$line_end, na.rm=TRUE) + 10)) +
+  
+  labs(
+    title = "Swimmer Plot (control patient)",
+    x = "Days from hospital transfer",
+    y = "Patient ID"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 8, face = "bold", color = "black"),
+    panel.grid.major.y = element_blank(), # Cleaner look for swimmer bars
+    panel.grid.minor = element_blank(),
+    legend.position = "right", 
+    legend.direction = "vertical",
+    legend.box = "vertical"
+  ) +
+  # Formatting the legend into one vertical column on the right
+# This override ensures the legend symbols are large and visible
+  guides(
+    fill = guide_legend(ncol = 1, override.aes = list(size = 4)),
+    color = guide_legend(ncol = 1),
+    shape = guide_legend(ncol = 1)
+  )
+```
+All the Death in control group are not within hospital.
+
+:::
+
+# Main Data Analysis
+
+## Hospital Death
+
+Note that the hospital death are all euthanized.
+
+```{r}
+
+
+# 2. Fit the model
+# We use the binomial family for binary outcomes
+# mod_fit <- glm(death_hospital ~ treatment_group+age_years + composite_comorbidity_score , 
+#                  data = df_ida |> mutate(death_hospital= ifelse(death_hospital == "Dead", 1, 0)), 
+#                  family = binomial(link = "logit"))
+
+# tab_model(mod_fit, show.intercept = TRUE, show.se = TRUE, show.ci = TRUE, show.p = TRUE)
+
+library(logistf)
+
+# 1. Fit the Firth Penalized Model
+# Note: it uses the same formula syntax as glm
+firth_mod <- logistf(death_hospital ~ treatment_group+age_years + composite_comorbidity_score+institution, 
+                 data = df_ida |> mutate(death_hospital= ifelse(death_hospital == "Dead", 1, 0)) |> 
+                 mutate(treatment_group = factor(treatment_group, levels = c("control", "case"))) # Set reference level
+      )
+
+# 2. View the results
+# This will provide Penalized Likelihood Ratio tests for p-values
+
+# summary(firth_mod)
+
+firth_results <- data.frame(
+  Variable = names(coef(firth_mod)),
+  OR = exp(coef(firth_mod)),
+  Lower_CI = exp(confint(firth_mod))[,1],
+  Upper_CI = exp(confint(firth_mod))[,2],
+  P_Value = firth_mod$prob
+) %>%
+  # Remove the (Intercept) row as it's rarely reported in clinical papers
+  filter(Variable != "(Intercept)") %>%
+  # Clean up variable names for the table
+  mutate(Variable = gsub("var1_ordinal", "Time Bin: ", Variable))
+
+# 2. Generate the gt table
+firth_table <- firth_results %>%
+  gt() %>%
+  # Set Header and Subtitle
+  tab_header(
+    title = md("**Table 1. Firth Penalized Logistic Regression**"),
+    subtitle = "Factors Associated with Mortality (Death or Euthanasia)"
+  ) %>%
+  # Format Numbers
+  fmt_number(columns = c(OR, Lower_CI, Upper_CI), decimals = 2) %>%
+  fmt_number(columns = P_Value, decimals = 3) %>%
+  # Merge CI columns into one string for a cleaner look: "1.23 (0.85–1.76)"
+  cols_merge(
+    columns = c(Lower_CI, Upper_CI),
+    pattern = "({1}–{2})"
+  ) %>%
+  # Rename Columns
+  cols_label(
+    Variable = md("**Predictor**"),
+    OR = md("**Odds Ratio**"),
+    Lower_CI = md("**95% CI**"),
+    P_Value = md("**p-value**")
+  ) %>%
+  # Bold p-values < 0.05
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = P_Value,
+      rows = P_Value < 0.05
+    )
+  ) %>%
+  # Nature-style minimalist formatting
+  tab_options(
+    table.border.top.color = "black",
+    table.border.bottom.color = "black",
+    heading.align = "left",
+    column_labels.border.bottom.color = "black",
+    column_labels.border.bottom.width = px(2)
+  )
+
+# Display the table
+firth_table
+
+
+```
+
+Every one-unit increase in composite comorbidity score increases, the odds of death increase by 23% (95% CI: 5%,45%; p = 0.011), assuming all other variables in the model are held constant.
+
+## Follow up Death
+
+
+```{r}
+
+df_model <- df_ida  |> 
+filter(follow_up_status!= "Lost to follow up") |>
+  mutate(
+    # 0 = censored (alive), 1 = natural death, 2 = euthanasia
+    death_status = case_when(
+      follow_up_status == "Alive" ~ 0,
+      follow_up_status == "Dead" ~ 1,
+      follow_up_status == "Euthanized" ~ 1,
+      TRUE ~ 0
+    )
+  )
+
+
+mod_fit <- glm(death_status ~ treatment_group+age_years + composite_comorbidity_score , 
+                 data = df_model |> 
+                 mutate(treatment_group = factor(treatment_group, levels = c("control", "case"))), 
+                 family = binomial(link = "logit"))
+
+# tab_model(mod_fit, show.intercept = TRUE, show.se = TRUE, show.ci = TRUE, show.p = TRUE)
+
+# 1. Fit the Firth Penalized Model
+# Note: it uses the same formula syntax as glm
+firth_mod <- logistf(death_status ~ treatment_group+age_years + composite_comorbidity_score+institution, 
+                 data = df_model|> 
+                 mutate(treatment_group = factor(treatment_group, levels = c("control", "case"))))
+
+# 2. View the results
+# This will provide Penalized Likelihood Ratio tests for p-values
+
+# summary(firth_mod)
+
+firth_results <- data.frame(
+  Variable = names(coef(firth_mod)),
+  OR = exp(coef(firth_mod)),
+  Lower_CI = exp(confint(firth_mod))[,1],
+  Upper_CI = exp(confint(firth_mod))[,2],
+  P_Value = firth_mod$prob
+) %>%
+  # Remove the (Intercept) row as it's rarely reported in clinical papers
+  filter(Variable != "(Intercept)") %>%
+  # Clean up variable names for the table
+  mutate(Variable = gsub("var1_ordinal", "Time Bin: ", Variable))
+
+# 2. Generate the gt table
+firth_table <- firth_results %>%
+  gt() %>%
+  # Set Header and Subtitle
+  tab_header(
+    title = md("**Table 1. Firth Penalized Logistic Regression**"),
+    subtitle = "Factors Associated with Mortality (Death or Euthanasia)"
+  ) %>%
+  # Format Numbers
+  fmt_number(columns = c(OR, Lower_CI, Upper_CI), decimals = 2) %>%
+  fmt_number(columns = P_Value, decimals = 3) %>%
+  # Merge CI columns into one string for a cleaner look: "1.23 (0.85–1.76)"
+  cols_merge(
+    columns = c(Lower_CI, Upper_CI),
+    pattern = "({1}–{2})"
+  ) %>%
+  # Rename Columns
+  cols_label(
+    Variable = md("**Predictor**"),
+    OR = md("**Odds Ratio**"),
+    Lower_CI = md("**95% CI**"),
+    P_Value = md("**p-value**")
+  ) %>%
+  # Bold p-values < 0.05
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = P_Value,
+      rows = P_Value < 0.05
+    )
+  ) %>%
+  # Nature-style minimalist formatting
+  tab_options(
+    table.border.top.color = "black",
+    table.border.bottom.color = "black",
+    heading.align = "left",
+    column_labels.border.bottom.color = "black",
+    column_labels.border.bottom.width = px(2)
+  )
+
+# Display the table
+firth_table
+
+
+```
+None of the predictors are significantly associated with follow up death, but the direction of the association is consistent with hospital death. 
+
+
+## Hospital Stay
+
+Euthanized is a competing risk for discharge and some patient got treatment a few days after hospital transfer, so we will use cause specific hazard model with treatment as a time-dependent covariate to analyze the time to discharge alive and time to euthanasia/death in hospital(we only have euthanasia in hospital).
+
+### Cause specific hazard model with treatment as a time-dependent covariate
+
+```{r}
+#| label: tbl-cause-specific-hazard
+#| tbl-cap: "Cause-specific hazard model for discharge alive and euthanasia/death in hospital"
+
+df_cr <- df_ida |>
+  mutate(
+    # Status: 0 = censored, 1 = discharged alive, 2 = died/euthanized in hospital
+    status_cr = case_when(
+      death_hospital == "Dead" ~ 2,
+      death_hospital == "Alive" ~ 1,
+      TRUE ~ 0
+    ),
+    # Ensure status is a factor for tidycmprsk/ggsurvfit
+    status_cr_f = factor(status_cr, levels = 0:2, 
+                         labels = c("Censored", "Discharged Alive", "Death/Euthanasia"))
+  )
+
+
+
+df_base <- df_cr |> 
+dplyr::select(patient_no, hosp_transfer_date, fuzapladib_start_date,discharge_date,status_cr,treatment_group,age_years,composite_comorbidity_score,institution)  |> 
+mutate(treatment_day = as.numeric(difftime(fuzapladib_start_date, hosp_transfer_date, units = "days")),
+       treatment_day = ifelse(is.na(treatment_day), Inf, treatment_day))  |> 
+mutate(hospital_los = as.numeric(difftime(discharge_date, hosp_transfer_date, units = "days")))# Set to Inf for those never treated
+
+
+# 1. Create the base dataset with the terminal event
+# This sets the time range from 0 to the final day of hospitalization
+df_multiple <- tmerge(data1 = df_base, data2 = df_base, id = patient_no, 
+                  outcome = event(hospital_los, status_cr))
+
+# 2. Layer in the treatment as a Time-Dependent Covariate (TDC)
+# tdc() creates a variable that is 0 before treatment_day and 1 after
+df_multiple <- tmerge(df_multiple, df_base, id = patient_no, 
+                  tr_status = tdc(treatment_day))
+
+# View the result: patients who were treated will now have two rows
+#cause-specific hazard model for discharge alive, with treatment as a time-dependent covariate
+mod_discharge <- coxph(Surv(tstart, tstop, outcome ==  1) ~ tr_status + age_years + composite_comorbidity_score + institution, data = df_multiple)
+
+
+mod_dead <- coxph(Surv(tstart, tstop, outcome ==  2) ~ tr_status + age_years + composite_comorbidity_score + institution, data = df_multiple)
+# summary(mod_discharge)
+
+
+# 1. Tidy the results for Discharge (Event 1)
+res_discharge <- tidy(mod_discharge, exponentiate = TRUE, conf.int = TRUE)  |> 
+  mutate(outcome = "Discharge Alive")
+
+# 2. Tidy the results for Euthanasia (Event 2)
+res_euthanasia <- tidy(mod_dead, exponentiate = TRUE, conf.int = TRUE) %>%
+  mutate(outcome = "Euthanasia")
+
+# 3. Combine them and filter for the Treatment effect
+table_data <- bind_rows(res_discharge, res_euthanasia)  |> 
+  dplyr::select(outcome, term,estimate, conf.low, conf.high, p.value)
+
+table_data %>%
+  gt() %>%
+  tab_header(
+    title = "Impact of Treatment on Hospitalization Outcomes",
+    subtitle = "Analysis using Time-Dependent Cause-Specific Cox Models"
+  ) %>%
+  cols_label(
+    outcome = "Outcome",
+    term="Predictor",
+    estimate = "Hazard Ratio",
+    conf.low = "Lower CI (95%)",
+    conf.high = "Upper CI (95%)",
+    p.value = "p-value"
+  ) %>%
+  fmt_number(
+    columns = c(estimate, conf.low, conf.high),
+    decimals = 2
+  ) %>%
+  fmt_number(
+    columns = p.value,
+    decimals = 3
+  ) %>%
+  tab_style(
+    style = cell_text(weight = "bold", color = "red"),
+    locations = cells_body(
+      columns = p.value,
+      rows = p.value < 0.05
+    )
+  ) %>%
+  # Highlight significant results in red or green if desired
+  tab_source_note(
+    source_note = "Note: HR > 1 for Discharge indicates faster exit; HR < 1 for Euthanasia indicates reduced risk."
+  )
+
+  
+```
+
+For discharge alive, every unit increase of composite comorbidity score, patients are 9% less likely to be discharged at any given time. The higher the composite score, the longer the hospital stay. The treatment group is not significantly associated with hospital stay, but the direction shows treatment group stays longer.
+
+For euthanasia, none of the predictors are significantly associated with euthanasia, but the direction of the association is consistent with discharge alive. The higher the composite score, the more likely patients are euthanized. The treatment group is not significantly associated with euthanasia, but the direction shows treatment group is less likely to be euthanized.
+
+This implies that the treatment group may have longer hospital stay and less likely to be euthanized, but the sample size is not large enough to show significant association.
+
+
+```{r}
+#| label: fig-cumulative-incidence-curve
+#| fig-cap: "Adjusted Cumulative Incidence Functions for Discharge Alive and Euthanasia"
+
+library(tidycmprsk)
+library(ggsurvfit)
+library(ggplot2)
+
+# 1. Ensure your outcome is a factor (0 must be the first level/Censored)
+df_multiple$outcome_f <- factor(df_multiple$outcome, 
+                           levels = c(0, 1, 2), 
+                           labels = c("Censored", "Discharged", "Euthanized"))
+
+# 2. Fit the Multi-state Model
+# 'id' is required to link the time-intervals for each patient
+fit_multi <- coxph(Surv(tstart, tstop, outcome_f) ~ tr_status + age_years + composite_comorbidity_score + institution, 
+                   data = df_multiple, id = patient_no)
+
+# 3. Generate the Adjusted CIF
+# We create two 'dummy' patients to compare the treatment groups
+# You must specify values for all covariates in your model (like age)
+newdata_comp <- data.frame(
+  tr_status = c(0, 1), 
+  age_years = mean(df_multiple$age_years, na.rm = TRUE),
+  composite_comorbidity_score = mean(df_multiple$composite_comorbidity_score, na.rm = TRUE),
+  institution = "TAMU",
+  patient_no = c(999, 1000) # Dummy IDs
+)
+
+# Use survfit to get the Aalen-Johansen estimates
+adj_cif <- survfit(fit_multi, newdata = newdata_comp)
+# 1. Identify how many unique time points and states exist
+# 1. Convert the summary to a data frame
+# This handles the multi-state (pstate) and groups (strata) automatically
+# 1. Create the summary object
+s_obj <- summary(adj_cif, times = adj_cif$time)
+
+# 2. Construct the data frame manually
+# This ensures that time, strata, and pstate are perfectly aligned
+df_untreated <- data.frame(
+  time = s_obj[[2]],
+  p_discharged = s_obj[[6]][,1,2],
+  p_euthanized = s_obj[[6]][,1,3],
+  Group = "Untreated"
+)
+
+df_treated <- data.frame(
+  time = s_obj[[2]],
+  p_discharged = s_obj[[6]][,2,2],
+  p_euthanized = s_obj[[6]][,2,3],
+  Group = "Treated"
+)
+
+# 3. Combine and Pivot for ggplot
+df_plot <- bind_rows(df_untreated, df_treated) %>%
+  pivot_longer(cols = c(p_discharged, p_euthanized), 
+               names_to = "Outcome", 
+               values_to = "Probability") |> 
+                 mutate(Outcome = case_when(
+    Outcome == "p_discharged" ~ "Discharged",
+    Outcome == "p_euthanized" ~ "Euthanized",
+    TRUE ~ Outcome
+  ))
+
+
+
+# 4. Create the final Publication-Quality Plot
+plot_cif_TAMU <- ggplot(df_plot, aes(x = time, y = Probability, color = Outcome, linetype = Group)) +
+  geom_step(linewidth = 1) +
+  scale_color_manual(values = c("Discharged" = "#00BA38", "Euthanized" = "#F8766D")) +
+  theme_classic() +
+  labs(
+    title = "TAMU",
+    # subtitle = "Accounting for competing risks and time-dependent treatment",
+    x = "Days from Admission",
+    y = "Probability of Event"
+  )
+
+
+  newdata_comp_MSU <- data.frame(
+  tr_status = c(0, 1), 
+  age_years = mean(df_multiple$age_years, na.rm = TRUE),
+  composite_comorbidity_score = mean(df_multiple$composite_comorbidity_score, na.rm = TRUE),
+  institution = "MSU",
+  patient_no = c(999, 1000) # Dummy IDs
+)
+
+# Use survfit to get the Aalen-Johansen estimates
+adj_cif_MSU <- survfit(fit_multi, newdata = newdata_comp_MSU)
+# 1. Identify how many unique time points and states exist
+# 1. Convert the summary to a data frame
+# This handles the multi-state (pstate) and groups (strata) automatically
+# 1. Create the summary object
+s_obj_MSU <- summary(adj_cif_MSU, times = adj_cif_MSU$time)
+
+# 2. Construct the data frame manually
+# This ensures that time, strata, and pstate are perfectly aligned
+df_untreated_MSU <- data.frame(
+  time = s_obj_MSU[[2]],
+  p_discharged = s_obj_MSU[[6]][,1,2],
+  p_euthanized = s_obj_MSU[[6]][,1,3],
+  Group = "Untreated"
+)
+
+df_treated_MSU <- data.frame(
+  time = s_obj_MSU[[2]],
+  p_discharged = s_obj_MSU[[6]][,2,2],
+  p_euthanized = s_obj_MSU[[6]][,2,3],
+  Group = "Treated"
+)
+
+# 3. Combine and Pivot for ggplot
+df_plot_MSU <- bind_rows(df_untreated_MSU, df_treated_MSU) %>%
+  pivot_longer(cols = c(p_discharged, p_euthanized), 
+               names_to = "Outcome", 
+               values_to = "Probability") |> 
+                 mutate(Outcome = case_when(
+    Outcome == "p_discharged" ~ "Discharged",
+    Outcome == "p_euthanized" ~ "Euthanized",
+    TRUE ~ Outcome
+  ))
+
+
+
+# 4. Create the final Publication-Quality Plot
+plot_cif_MSU <- ggplot(df_plot_MSU, aes(x = time, y = Probability, color = Outcome, linetype = Group)) +
+  geom_step(linewidth = 1) +
+  scale_color_manual(values = c("Discharged" = "#00BA38", "Euthanized" = "#F8766D")) +
+  theme_classic() +
+  labs(
+    title = "MSU",
+    # subtitle = "Accounting for competing risks and time-dependent treatment",
+    x = "Days from Admission",
+    y = "Probability of Event"
+  )
+
+
+
+# Combine plots with a shared legend using patchwork
+combined_plot <- (plot_cif_TAMU + plot_cif_MSU) + 
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    title = "Adjusted Cumulative Incidence Functions for Discharge Alive and Euthanasia",
+    subtitle = "Accounting for competing risks and time-dependent treatment across institutions",
+    theme = theme(plot.title = element_text(size = 16, face = "bold"))
+  ) & 
+  theme(legend.position = "bottom")
+
+combined_plot <- combined_plot +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 30), breaks = seq(0, 30, by = 5))
+
+combined_plot
+
+```
+
+The CIF curves were adjusted for age, composite comorbidity score. The curves represent the predicted probability of discharge or euthanasia over time for patients.
+
+
+Cumulative incidence curves for discharge indicated
+that dogs receiving treatment (green solid line) experienced a reduction in the relative risk of discharge vs. no treatment (green dotted line).
+
+Cumulative incidence curves for Euthanaized indicated
+that dogs receiving treatment (red solid line) experienced a reduction in the relative risk of Euthanasia vs. no treatment (red dotted line).
+
+
+
+```{r}
+#| label: fig-cumulative-incidence-curve_marginalized_by_trt
+#| fig-cap: "Marginalized Cumulative Incidence Functions for Discharge Alive and Euthanasia"
+
+
+library(tidyverse)
+library(survival)
+
+# 1. Ensure outcome is a factor
+df_multiple$outcome_f <- factor(df_multiple$outcome, 
+                               levels = c(0, 1, 2), 
+                               labels = c("Censored", "Discharged", "Euthanized"))
+
+# 2. Fit the Multi-state Model
+fit_multi <- coxph(Surv(tstart, tstop, outcome_f) ~ tr_status + age_years + 
+                   composite_comorbidity_score + institution, 
+                   data = df_multiple, id = patient_no)
+
+# 3. Define a function to calculate Marginal Probability
+# This bypasses the "covariate path" error by averaging individual predictions
+get_marginal_data <- function(model, original_data, tr_value, group_label) {
+  
+  # Create a copy of the population forced into one treatment arm
+  pop_data <- original_data %>% 
+    mutate(tr_status = tr_value)
+  
+  # Generate predictions for every individual in the dataset
+  # survfit returns a pstate array of [time, individual, state]
+  sf_pop <- survfit(model, newdata = pop_data)
+  
+  # Average across individuals (dimension 2) to get the Marginal CIF
+  marginal_pstate <- apply(sf_pop$pstate, c(1, 3), mean)
+  
+  data.frame(
+    time = sf_pop$time,
+    Discharged = marginal_pstate[, 2],
+    Euthanized = marginal_pstate[, 3],
+    Group = group_label
+  )
+}
+
+# 4. Generate marginal data for both Treatment Groups
+# This marginalizes over Institution, Age, and Comorbidity
+df_untreated_marginal <- get_marginal_data(fit_multi, df_multiple, 0, "Untreated")
+df_treated_marginal   <- get_marginal_data(fit_multi, df_multiple, 1, "Treated")
+
+# 5. Combine and Pivot for Plotting
+df_plot_marginal <- bind_rows(df_untreated_marginal, df_treated_marginal) %>%
+  pivot_longer(cols = c(Discharged, Euthanized), 
+               names_to = "Outcome", 
+               values_to = "Probability")
+
+# 6. Create the Final Publication Plot
+ggplot(df_plot_marginal, aes(x = time, y = Probability, color = Outcome, linetype = Group)) +
+  geom_step(linewidth = 1) +
+  scale_color_manual(values = c("Discharged" = "#00BA38", "Euthanized" = "#F8766D")) +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.2)) +
+  scale_x_continuous(limits = c(0, 30), breaks = seq(0, 30, by = 5)) +
+  theme_classic() +
+  labs(
+    title = "Marginal Cumulative Incidence Functions",
+    subtitle = "Averaged across all institutions and patient covariates",
+    x = "Days from Admission",
+    y = "Probability of Event"
+  ) +
+  theme(legend.position = "bottom",
+        plot.title = element_text(face = "bold", size = 14))
+```
+
+
+## Post-discharge survival
+
+It depends on how lasting the treatment effect is. If the treatment effect is lasting, we may see a difference in post-discharge survival between treatment and control group. If the treatment effect is not lasting, we may not see a difference in post-discharge survival between treatment and control group. We could even introduce selection bias if the untreated group has longer post-discharge survival because they are healthier and less healthier ones have been euthanized or treated. We should define a post discharge survival window to analyze the post-discharge survival, such as 30 days.
+
+
+
+### 14 days post-discharge survival.
+
+We will still use admission as time 0 and use multi-state model to analyze the time to euthanized, dead, censored(post-charge 14days and lost to follow up). Will has include discharge as transient state. 
+
+We have 3 transitions: Hospital -> Discharge Alive, Hospital -> Euthanized/Dead(within hospital), Discharge Alive -> Euthanized/Dead. We will use treatment as a time-dependent covariate to analyze the effect of treatment on post-discharge survival. We will also adjust for age, composite comorbidity score and institution.
+
+
+```{r}
+#| eval: false
+
+
+
+
+df_prep <- df_ida |> 
+dplyr::select(patient_no, hosp_transfer_date, fuzapladib_start_date,discharge_date,follow_up_status,follow_up_duration,treatment_group,age_years,composite_comorbidity_score,institution,death_hospital)  |> 
+mutate(follow_up_duration = replace_na(follow_up_duration, 0),
+effective_followup = if_else(follow_up_duration > 30, 30, follow_up_duration)) |> 
+mutate(treatment_day = as.numeric(difftime(fuzapladib_start_date, hosp_transfer_date, units = "days")),
+       treatment_day = ifelse(is.na(treatment_day), Inf, treatment_day))  |> 
+mutate(hospital_los = as.numeric(difftime(discharge_date, hosp_transfer_date, units = "days"))) |> # Set to Inf for those never treated
+mutate(end_day = hospital_los + effective_followup) |> 
+# mutate(final_status = ifelse(follow_up_duration > 30, "Alive", follow_up_status)) |> 
+mutate(is_live_disch = ifelse(death_hospital == "Alive", TRUE, FALSE)) |> 
+mutate(outcome_code = case_when(
+      follow_up_status == "Euthanized" & follow_up_duration <= 14 ~ 2,
+      follow_up_status == "Dead"       & follow_up_duration <= 14 ~ 2,
+      # "Alive" and "Lost to follow up" or events > 30 days are Censored
+      TRUE ~ 0 
+    ),)
+
+
+
+# 2. Build the Multi-state Intervals (tmerge)
+# This handles the timeline split
+df_long <- tmerge(data1 = df_prep, data2 = df_prep, id = patient_no,
+                  outcome = event(end_day, outcome_code))
+
+# CRITICAL STEP: Only split the interval for LIVE discharges
+# If they died in the hospital, they stay in State 0 until the event
+df_long <- tmerge(df_long, df_prep %>% filter(is_live_disch == TRUE), 
+                  id = patient_no,
+                  reached_home = tdc(hospital_los))
+
+
+df_long <- tmerge(df_long, df_prep, id = patient_no,
+                  treated_tdc = tdc(treatment_day))
+
+# 3. Assign the States
+df_final <- df_long %>%
+  mutate(
+    state_idx = case_when(
+      tstop == end_day & outcome == 2 ~ 2, # Euthanized
+      # tstop == end_day & outcome == 3 ~ 3, # Dead
+      reached_home == 1 ~ 1,                     # Discharged Alive
+      TRUE ~ 0                              # Hospitalized
+    ),
+    state_f = factor(state_idx, levels = 0:2, 
+                     labels = c("Hospital", "Discharged", "Euthanized"))
+  )
+
+
+fit_msm <- coxph(Surv(tstart, tstop, state_f) ~ treated_tdc + age_years + institution + composite_comorbidity_score, 
+                 data = df_final, 
+                 id = patient_no)
+
+# View the results
+summary(fit_msm)
+
+
+# tab_model(fit_msm)
+
+fit_msm |> 
+  tidy(exponentiate = TRUE, conf.int = TRUE) |> 
+  dplyr::select(term, estimate, conf.low, conf.high, p.value) |> 
+  
+  # 2. Start building the gt table
+  gt() |> 
+  tab_header(
+    title = "Multi-state Cox Proportional Hazards Model Results",
+    subtitle = "Post-discharge Survival (14 days) with Time-Dependent Treatment"
+  ) |> 
+  cols_label(
+    term = "Predictor",
+    estimate = "Hazard Ratio (HR)",
+    # std.error = "Std. Error",
+    conf.low = "95% CI (Lower)",
+    conf.high = "95% CI (Upper)",
+    p.value = "p-value"
+  ) |> 
+  # 3. Format numbers for readability
+  fmt_number(columns = 2:4, decimals = 2) |> 
+  fmt_scientific(columns = p.value, rows = p.value < 0.001) |> 
+  fmt_number(columns = p.value, decimals = 3) |> 
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = p.value,
+      rows = p.value < 0.05
+    )
+  ) |> 
+  text_transform(
+    locations = cells_body(columns = p.value, rows = p.value < 0.001),
+    fn = function(x) "< 0.001"
+  ) |> 
+  
+  # 4. Highlight significant results (p < 0.05)
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(rows = p.value < 0.05)
+  )
+fmt_number(columns = p.value, decimals = 3) |> 
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(
+      columns = p.value,
+      rows = p.value < 0.05
+    )
+  ) |> 
+  text_transform(
+    locations = cells_body(columns = p.value, rows = p.value < 0.001),
+    fn = function(x) "< 0.001"
+  )
+  
+
+```
+
+```{r}
+#| label: tbl-multi-state-hazard_30days_post_discharge
+#| tbl-cap: "Multi-state Cox model for post-discharge survival (14 days)"  
+
+library(tidyverse)
+library(survival)
+
+# --- 1. Data Preparation ---
+df_prep <- df_ida |> 
+  dplyr::select(
+    patient_no, hosp_transfer_date, fuzapladib_start_date, discharge_date,
+    follow_up_status, follow_up_duration, treatment_group, age_years, 
+    composite_comorbidity_score, institution, death_hospital
+  ) |> 
+  mutate(
+    follow_up_duration = replace_na(follow_up_duration, 0),
+    # Follow-up window for this specific analysis
+    effective_followup = if_else(follow_up_duration > 14, 14, follow_up_duration),
+    
+    treatment_day = as.numeric(difftime(fuzapladib_start_date, hosp_transfer_date, units = "days")),
+    treatment_day = ifelse(is.na(treatment_day), Inf, treatment_day),
+    
+    hospital_los = as.numeric(difftime(discharge_date, hosp_transfer_date, units = "days")),
+    end_day = hospital_los + effective_followup,
+    
+    is_live_disch = ifelse(death_hospital == "Alive", TRUE, FALSE),
+    outcome_code = case_when(
+      follow_up_status %in% c("Euthanized", "Dead") & follow_up_duration <= 14 ~ 2,
+      TRUE ~ 0 
+    )
+  )
+
+# --- 2. Timeline Merging (tmerge) ---
+# --- 1. Re-initialize the timeline ---
+# This ensures every patient has a record from 0 to their specific end_day
+df_long <- tmerge(data1 = df_prep, data2 = df_prep, id = patient_no,
+                  tstop = end_day)
+
+# --- 2. Add the events ---
+# We use 'is_live_disch' to ensure we only split at hospital_los for survivors
+df_long <- tmerge(df_long, df_prep, id = patient_no,
+                  death_ev = event(end_day, outcome_code),
+                  disch_ev = event(hospital_los, is_live_disch * 1))
+
+# Add treatment as a covariate
+df_long <- tmerge(df_long, df_prep, id = patient_no,
+                  tr_status_tdc = tdc(treatment_day))
+
+# --- 3. Final State Assignment and tstop verification ---
+df_final <- df_long %>%
+  group_by(patient_no) %>%
+  arrange(tstart) %>%
+  mutate(
+    # Identify the state the patient is in DURING this interval
+    # They start in state 0 (Hospital)
+    # They enter state 1 (Discharged) ONLY AFTER the disch_ev has occurred
+    has_discharged = cumsum(disch_ev),
+    
+    # The state assigned to the row is the state they ENTER at tstop
+    state_idx = case_when(
+      death_ev == 2 ~ 2,
+      disch_ev == 1 | has_discharged >= 1 ~ 1,
+      TRUE ~ 0
+    ),
+    
+    # Define the 'Entry State' (the state they were in when the interval started)
+    # For the first row, entry state is 0. For others, it's the previous row's state_idx.
+    entry_state = lag(state_idx, default = 0)
+  ) %>%
+  # THE FIX: Only keep the row if:
+  # 1. The state actually changes (entry_state != state_idx)
+  # 2. OR if the treatment status changes while they are in a state (TDC update)
+  # BUT for a 'clean' transition matrix in survcheck, we usually only want state changes.
+  filter(entry_state != state_idx | (entry_state == 1 & tstart == 0 & state_idx == 1)) %>%
+  # Final safety: remove any row where they start in state 2 (already dead)
+  filter(entry_state != 2) %>%
+  mutate(
+    state_f = factor(state_idx, levels = 0:2, 
+                     labels = c("Hospital", "Discharged", "Euthanized"))
+  ) %>%
+  ungroup()
+
+# --- 4. Verification ---
+# The diagonal (0:0, 1:1, 2:2) should now be 0 or near-zero
+check <- survcheck(Surv(tstart, tstop, state_f) ~ 1, data = df_final, id = patient_no)
+# print(check$transitions)
+
+# --- 4. Verification ---
+# Transitions should only show 0->1, 0->2, and 1->2
+# check <- survcheck(Surv(tstart, tstop, state_f) ~ 1, data = df_final, id = patient_no)
+# print(check$transitions)
+
+# --- 5. Model Fitting ---
+fit_msm <- coxph(Surv(tstart, tstop, state_f) ~ tr_status_tdc + age_years + 
+                 institution + composite_comorbidity_score, 
+                 data = df_final, id = patient_no)
+
+
+
+msm_results <- tidy(fit_msm, exponentiate = TRUE, conf.int = TRUE)  |> 
+  dplyr::select(term, estimate, conf.low, conf.high, p.value) |> 
+  # Separate the transition prefix (e.g., "1:2") from the variable name
+ mutate(
+    Transition_Raw = str_extract(term, "[0-9]+:[0-9]+"),
+    Variable_Raw = str_remove(term, "[0-9]+:[0-9]+"),
+    # Clean up any leftover punctuation from the removal
+    Variable_Raw = str_remove_all(Variable_Raw, "^[:_.]+|[:_.]+$")
+  ) %>%
+  mutate(
+    Transition = case_when(
+      Transition_Raw == "1:2" ~ "Hospital to Discharged",
+      Transition_Raw == "1:3" ~ "Hospital to Euthanized",
+      Transition_Raw == "2:3" ~ "Discharged to Euthanized",
+      TRUE ~ Transition_Raw
+    ),
+    Variable = case_when(
+      Variable_Raw == "tr_status_tdc" ~ "Treatment (TDC)",
+      Variable_Raw == "age_years" ~ "Age (Years)",
+      Variable_Raw == "composite_comorbidity_score" ~ "Comorbidity Score",
+      Variable_Raw == "institution" ~ "Institution",
+      TRUE ~ Variable_Raw
+    )
+  ) %>%
+  dplyr::select(Transition, Variable, estimate, conf.low, conf.high, p.value)
+
+
+
+msm_results %>%
+  group_by(Transition) %>%
+  gt() %>%
+  tab_header(
+    title = md("**Multi-State Model Transitions**"),
+    subtitle = "Hazard Ratios (HR) Adjusted for Patient Demographics"
+  ) %>%
+  cols_label(
+    Variable = "Predictor",
+    estimate = "Hazard Ratio",
+    conf.low = "95% CI (Lower)",
+    conf.high = "95% CI (Upper)",
+    p.value = "p-value"
+  ) %>%
+  fmt_number(
+    columns = c(estimate, conf.low, conf.high),
+    decimals = 2
+  ) %>%
+  fmt_number(
+    columns = p.value,
+    decimals = 3
+  ) %>%
+  # Make p-values < 0.05 bold
+  tab_style(
+    style = cell_text(weight = "bold"),
+    locations = cells_body(columns = p.value, rows = p.value < 0.05)
+  ) %>%
+  tab_options(
+    row_group.background.color = "lightgrey",
+    table.width = px(750)
+  )
+
+```
+
+
+Note that the multi-state model has similar results for transition from hospital to discharge and hospital to euthanasia as the cause-specific hazard model. The treatment group is not significantly associated with either transition, but the direction of the association is consistent with the cause-specific hazard model. The treatment group is less likely to be discharged and less likely to be euthanized, which may indicate that the treatment group has longer hospital stay and better post-discharge survival. However, the sample size is not large enough to show significant association.
+
+This multi-state model also allows us to analyze the transition from discharge to euthanasia, which is not possible in a cause-specific hazard model. The treatment group is not significantly associated with this transition. The direction of the association is actually opposite to the other two transitions, which the treatment group is more likely to be euthanized after discharge. This may indicate that the treatment group has worse post-discharge survival, but again the sample size is not large enough to show significant association.
+
+
+
+```{r}
+#| label: fig-cumulative-incidence-curve_marginalized_by_trt_followup
+#| fig-cap: "Marginalized Cumulative Incidence Functions for Discharge Alive and Euthanasia (14 days follow-up)"
+
+# 1. Define the marginalization function
+get_marginal_data <- function(model, data, tr_status_val, group_label) {
+  pred_data <- data %>%
+    group_by(patient_no) %>%
+    slice(1) %>%
+    ungroup() %>%
+    mutate(tr_status_tdc = tr_status_val)
+  
+  sf_pop <- survfit(model, newdata = pred_data)
+  marginal_pstate <- apply(sf_pop$pstate, c(1, 3), mean)
+  
+  # State 1: Hospital, State 2: Discharged, State 3: Euthanized
+  data.frame(
+    time = sf_pop$time,
+    # CIF for Discharge: Probability of (Discharged OR Euthanized after Discharge)
+    # To get the "Ever Discharged" curve, we look at the transition into state 2
+    # but we must ignore the exit out of state 2 into state 3 for the CIF plot.
+    
+    # CORRECT LOGIC FOR MULTI-STATE CIF:
+    # The probability of "Ever Discharged" is actually the 0->1 transition.
+    # In survival package, the cumulative incidence for a state is 
+    # the sum of everyone who is CURRENTLY in that state PLUS everyone who 
+    # passed through that state to a subsequent one.
+    
+    Discharged = marginal_pstate[, 2] + marginal_pstate[, 3], 
+    Euthanized = marginal_pstate[, 3],
+    Group = group_label
+  )
+}
+
+# 2. Generate Marginal Estimates
+df_untreated_full <- get_marginal_data(fit_msm, df_final, 0, "Untreated")
+df_treated_full   <- get_marginal_data(fit_msm, df_final, 1, "Treated")
+
+# 3. Combine and Pivot
+df_plot_full <- bind_rows(df_untreated_full, df_treated_full) %>%
+  pivot_longer(cols = c(Discharged, Euthanized), 
+               names_to = "Outcome", 
+               values_to = "Probability")
+
+
+
+# --- Add a Baseline Row at t=0 ---
+# This ensures the step function is anchored to the origin (0,0)
+df_origin <- data.frame(
+  time = 0,
+  Group = rep(unique(df_plot_full$Group), each = 2),
+  Outcome = rep(c("Discharged", "Euthanized"), times = 2),
+  Probability = 0
+)
+
+df_plot_final <- bind_rows(df_origin, df_plot_full)
+
+# 4. Final Plot (Adjusted for 14-day window)
+ggplot(df_plot_final, aes(x = time, y = Probability, color = Outcome, linetype = Group)) +
+  geom_step(linewidth = 1) +
+  # Using your specified colors
+  scale_color_manual(values = c("Discharged" = "#00BA38", "Euthanized" = "#F8766D")) +
+  # Standardizing the Y axis
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, by = 0.1)) +
+  # Adjusting X axis to 14 days based on your effective_followup logic
+  scale_x_continuous(limits = c(0, 23), breaks = seq(0, 23, by = 1)) +
+  theme_classic() +
+  labs(
+    title = "Marginalized Cumulative Incidence (14-day window)",
+    subtitle = "Standardized across age, institution, and comorbidity scores",
+    x = "Days from Admission",
+    y = "Cumulative Probability",
+    color = "Outcome",
+    linetype = "Treatment Group"
+  ) +
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(face = "bold", size = 12),
+    axis.title = element_text(size = 10)
+  )
+```
+
+Because the last event happened at day 23, therefore the x-axis is set to 23 days. The curves represent the predicted probability of discharge or euthanasia over time for patients, marginalized over all covariates in the model. The treatment group has a lower probability of discharge and a lower probability of euthanasia compared to the untreated group.
+
+
+```{r}
+#|eval=FALSE
+
+##| label: tbl-multi-state-marginalized_probabilities_days
+##| tbl-cap: "Marginalized Probabilities of Euthanasia at Specific Time Points" 
+
+# Define the days of interest
+target_days <- c(5,10,20,30, 60, 90)
+
+# Filter for Euthanized outcome and interpolate for specific days
+euthanasia_stats <- df_plot_full %>%
+  filter(Outcome == "Euthanized") %>%
+  group_by(Group) %>%
+  do(data.frame(
+    Day = target_days,
+    Prob_Euthanized = approx(.$time, .$Probability, xout = target_days, method = "constant", rule = 2)$y
+  )) %>%
+  mutate(Prob_Percentage = paste0(round(Prob_Euthanized * 100, 2), "%"))
+
+# View the table
+# print(euthanasia_stats)
+```
+
+
+
+
+
+### Comparison of cbc pre vs post
+This will only be done for case group because the control group has very limited cbc data. We will also do paired non-parametric test for wbc, neutrophils, and bands pre vs post treatment, because the sample size is small and the data may not be normally distributed. We will use McNemar's test for the paired proportion test(Toxic Changes).
+
+
+```{r}
+#| label: tbl-paired_wilcoxon_cbc
+#| tbl-cap: "Wilcoxon Signed-Rank Test for CBC Parameters Pre vs Post Treatment"  
+
+
+df_cbc  <- df_ida |> 
+  filter(treatment_group == "case") |>
+  mutate(
+    toxic_changes_prior = case_when(
+      is.na(toxic_changes_prior) ~ NA_real_,
+      toxic_changes_prior == 0 ~ 0,
+      TRUE ~ 1
+    ),
+    toxic_changes_after = case_when(
+      is.na(toxic_changes_after) ~ NA_real_,
+      toxic_changes_after == 0 ~ 0,
+      TRUE ~ 1
+    )
+  )|>
+  dplyr::select(patient_no, treatment_group, wbc_prior, wbc_after, neutrophils_prior, neutrophils_after, bands_prior, bands_after,toxic_changes_prior, toxic_changes_after)
+
+
+
+df_cbc_long <- df_cbc |> 
+  filter(treatment_group =="case") |>
+  pivot_longer(
+    cols = c(wbc_prior, wbc_after, neutrophils_prior, neutrophils_after, bands_prior, bands_after, toxic_changes_prior, toxic_changes_after),
+    names_to = c("variable", "time"),
+    names_sep = "_"
+  ) |> 
+  mutate(time = factor(time, levels = c("prior", "after")))
+
+
+df_cbc_paired <- df_cbc |> 
+  filter(treatment_group == "case") |> 
+  # Remove rows where either prior or after is missing for the paired test
+  filter(!is.na(wbc_prior) & !is.na(wbc_after))
+
+# Reshape for gtsummary paired analysis
+df_cbc_long <- df_cbc_paired |> 
+  pivot_longer(
+    cols = c(wbc_prior, wbc_after, neutrophils_prior, neutrophils_after, bands_prior, bands_after),
+    names_to = c(".value", "time"),
+    names_sep = "_"
+  ) |> 
+  mutate(time = factor(time, levels = c("prior", "after"), labels = c("Pre-treatment", "Post-treatment")))
+table_paired <- df_cbc_long |> 
+  dplyr::select(time, wbc, neutrophils, bands, patient_no) |> # Select variables to test
+  tbl_summary(
+    by =time,
+    include = c(wbc, neutrophils, bands),                               # Group by time point
+    statistic = all_continuous() ~ "{median} ({p25}, {p75})", # Median (IQR)
+    missing = "no"
+  ) %>%
+  add_p(
+    test = all_continuous() ~ "paired.wilcox.test", # Specify paired test
+    group = patient_no                              # CRITICAL: link pairs by ID
+  ) %>%
+  modify_header(label = "**Variable**") %>%
+  bold_labels()
+
+# Display the table
+table_paired
+ 
+```
+
+
+```{r}
+#| label: tbl-paired_mcnemar_toxic_change
+#| tbl-cap: "McNemar's Test for Toxic Changes Pre vs Post Treatment"
+df_toxic_paired <- df_cbc |> 
+  filter(!is.na(toxic_changes_prior) & !is.na(toxic_changes_after))
+
+# 2. Create the contingency table
+toxic_table <- table(
+  Prior = df_toxic_paired$toxic_changes_prior, 
+  After = df_toxic_paired$toxic_changes_after
+)
+
+# 3. Run McNemar's Test
+mcnemar_result <- mcnemar.test(toxic_table)
+
+# 4. Create a summary table for Toxic Changes
+toxic_summary <- df_toxic_paired |>
+  pivot_longer(
+    cols = c(toxic_changes_prior, toxic_changes_after),
+    names_to = "time",
+    values_to = "toxic_presence"
+  ) |>
+  mutate(time = factor(time, levels = c("toxic_changes_prior", "toxic_changes_after"), 
+                       labels = c("Pre-treatment", "Post-treatment"))) |>
+  group_by(time) |>
+  summarise(
+    n = n(),
+    count = sum(toxic_presence == 1),
+    percent = (sum(toxic_presence == 1) / n()) * 100
+  )
+
+# 5. Display results using gt
+toxic_summary |>
+  gt() |>
+  tab_header(
+    title = "Toxic Changes Pre vs Post Treatment",
+    subtitle = "Paired analysis using McNemar's Test"
+  ) |>
+  cols_label(
+    time = "Time Point",
+    n = "Total (N)",
+    count = "Presence (n)",
+    percent = "Percentage (%)"
+  ) |>
+  fmt_number(columns = percent, decimals = 1) |>
+  tab_source_note(
+    source_note = paste0("McNemar's test p-value: ", round(mcnemar_result$p.value, 3))
+  )
+```
+
+Do not use p-value=1, instead, p=0.999 or p>0.999 to indicate non-significant result. Here p-value=1 due to rounding.
+
+
+### Comparison of chemical parameters pre vs post
+Similarly, we will only do paired non-parametric test for albumin, globulin, and bilirubin pre vs post treatment, because the sample size is small and the data may not be normally distributed. We will use Wilcoxon signed-rank test for the paired non-parametric test.
+
+```{r}
+#| label: tbl-paired_wilcoxon_chem
+#| tbl-cap: "Wilcoxon Signed-Rank Test for Chemical Parameters Pre vs Post Treatment"  
+
+df_chem  <- df_ida |> 
+  dplyr::select(patient_no, treatment_group, alt_prior,alp_prior, tbil_prior, alt_after, alp_after, tbil_after)
+
+
+
+df_chem_long <- df_chem |> 
+  filter(treatment_group =="case") |>
+  pivot_longer(
+    cols = c(alt_prior, tbil_prior, alt_after, alp_after, tbil_after),
+    names_to = c("variable", "time"),
+    names_sep = "_"
+  ) |> 
+  mutate(time = factor(time, levels = c("prior", "after")))
+
+
+df_chem_paired <- df_chem |> 
+  filter(treatment_group == "case") |> 
+  # Remove rows where either prior or after is missing for the paired test
+  filter(!is.na(alt_prior) & !is.na(alt_after))
+
+# Reshape for gtsummary paired analysis
+df_chem_long <- df_chem_paired |> 
+  pivot_longer(
+    cols = c(alt_prior, alt_after, tbil_prior, tbil_after, alp_prior, alp_after),
+    names_to = c(".value", "time"),
+    names_sep = "_"
+  ) |> 
+  mutate(time = factor(time, levels = c("prior", "after"), labels = c("Pre-treatment", "Post-treatment")))
+table_paired <- df_chem_long |> 
+  dplyr::select(time, alt, tbil, alp, patient_no) |> # Select variables to test
+  tbl_summary(
+    by =time,
+    include = c(alt, tbil, alp),                               # Group by time point
+    statistic = all_continuous() ~ "{median} ({p25}, {p75})", # Median (IQR)
+    missing = "no"
+  ) %>%
+  add_p(
+    test = all_continuous() ~ "paired.wilcox.test", # Specify paired test
+    group = patient_no                              # CRITICAL: link pairs by ID
+  ) %>%
+  modify_header(label = "**Variable**") %>%
+  bold_labels()
+
+# Display the table
+table_paired
+
+ 
+```
