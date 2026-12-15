@@ -1,0 +1,390 @@
+---
+title: ""
+author: 
+  - name: Sichao Wang
+    degrees: PhD
+    email: wangsic1@msu.edu
+    affiliations: 
+      - name: Michigan State University, Center for Statistical Training and Consulting
+date: "`r format(Sys.time(), '%Y-%m-%d, %H:%M:%S %Z')`"
+title-block-banner: "#01665e"
+format: 
+  html: 
+    toc: true 
+    toc-depth: 4
+    toc-location: left 
+    number-sections: true
+    number-depth: 4
+    code-fold: false 
+    code-tools: false 
+    embed-resources: true 
+    theme: default 
+css: idastyle.css
+execute: 
+  eval: true 
+  echo: false #fenced
+  output: true 
+  message: false 
+  warning: false 
+  error: false 
+  include: true 
+knitr:
+  opts_chunk:
+    out.width: "150%"
+bibliography: references.bib
+editor:
+  markdown:
+    wrap: sentence
+---
+
+# Project Overview:
+
+Title: 
+
+Project PI's:
+
+<p>
+
+-   
+-   
+
+</p>
+
+
+<h3>Primary Objective:</h3>
+
+<p>**The objective of this study is to -.**</p>
+
+<h3>Secondary Objective:</h3>
+
+<p>
+
+</p>
+
+
+
+<h3>Key references:</h3>
+
+There are a few key references for this report: @, @ and @.
+
+**To save space here, please refer to the protocol.**
+
+::: {.callout-note title="Project Updates" collapse="false"}
+-   2025-3-6: Received the data from client. Started to clean and process the data.
+
+:::
+```{r}
+#| label: load-packages
+#| include: false
+
+pacman::p_load(## file folder setup
+               fs,   # creat folder dir_create()
+               here, # easy to do cross reference in the project.
+               ## Data step
+               readr,
+               readxl, # read_excel()
+               tidyverse,
+               janitor,
+               ## IDA
+               Hmisc,
+               naniar, ## for missing data 
+               VIM, ## for missing data 
+               ## Model
+               meta,
+               metafor,
+               dmetar, #for find.outliers()
+               
+               lme4,
+               glmmTMB,
+               splines, #for bs() term
+               survival,
+               coxme,
+               riskRegression,
+               performance,
+               logistf,
+               DHARMa, #use simulatResiduals()
+               broom,
+               emmeans,
+
+               #Imputation
+               mice,
+
+              #Bayesian
+               brm,
+
+
+
+               ## result reporting
+               ### graph
+               ggplot2,
+               ### table
+               gt,
+               gtsummary,
+               knitr,        # for kable()
+               sjPlot,      # tab_model()
+               gtExtras, # for get table theme like gt_theme_538()
+               patchwork,
+
+              #inverse probability weighting
+               adjustedCurves,
+               WeightIt,
+               cobalt,
+               pammtools,
+
+               MASS
+
+               )
+
+
+set.seed(42004063)
+
+###################### color scales
+
+gg_color_hue <- function(n) {
+  hues = seq(15, 375, length = n + 1)
+  hcl(h = hues, l = 65, c = 100)[1:n]
+}
+
+colshue = gg_color_hue(10)
+
+#plot(1:10, pch = 16, cex = 2, col = colshue)
+
+library(scales)
+hex <- hue_pal()(6)
+
+
+###### colorblind colors
+
+# colorbrewer
+colsbrewer=c("#8c510a", "#d8b365", "#5ab4ac", "#01665e")
+
+# Okabe-Ito
+cols10<-c("#E69F00","#0072B2","#D55E00","#009E73","#F5C710","#56B4E9","#CC79A7","#999999","#000000","#01665e")
+
+
+
+#https://cran.r-project.org/web/packages/colorBlindness/vignettes/colorBlindness.html
+
+```
+
+```{r}
+#| label: setup-folder
+#| include: false
+
+# create the default folder/subfolder
+
+dir_create(here("Data"))  # store raw data, clean data. 
+dir_create(here("Data/Source"))  
+dir_create(here("Data/Clean")) 
+
+dir_create(here("Documents"))  # all the docs
+dir_create(here("Code"))       # r code
+dir_create(here("E-mails"))    # correspondence
+
+# Declare location of this script relative to the project root directory.
+here::i_am(path = "Code/Tonometer reliability (C1231).qmd")  #save the qmd under code first and run this line.
+
+# dir_ls()    # briefly check
+# dir_tree()  # Show the tree, not necessary, takes time.
+# dir_tree("Data")
+
+```
+
+```{r}
+#| label: import-data
+#| include: false
+
+## Use gender as an example first.
+
+Dat_gender <- read_excel(here("Data/Source/Barrett's esophagus metanalysis data sheets.xlsx"), 
+    sheet = "Gender", skip = 2) |> 
+  clean_names() |> 
+  rename(study="x1",male_BE="m_2",female_BE="f_3",male_EAC="m_4",female_EAC="f_5",male_CTR="m_6",female_CTR="f_7") |>
+  mutate(year=str_extract(study, "\\d+"),author=str_extract(study, "[A-Za-z-]+"))
+
+
+
+Dat_alcohol_eac<- Dat_alcohol |> select(study,year,author,yes_EAC,yes_CTR,no_EAC,no_CTR) |> drop_na(yes_EAC,yes_CTR)
+
+
+Dat_be<-Dat_gender_be |> full_join(Dat_bmi_be) |> full_join(Dat_tobacco_be) |> full_join(Dat_reflux_be) |> full_join(Dat_alcohol_be) |> select(-c("year","author"))
+
+#saveRDS(df_behavioral_CD , file = here("Data/Clean/Dat_behavioral_CD.rds"))
+```
+
+# Initial Data Analysis (IDA)
+
+The aim of IDA is to examine data properties to ensure transparency and integrity of preconditions to conduct appropriate statistical analyses and correct interpretation of the results to answer pre-defined research questions.
+
+**Some Notes about data:**
+-
+
+
+------------------------------------------------------------------------
+
+```{r}
+#| label: ida-load-cleandata
+#| include: false
+
+df_ida_AB <- readRDS(here("Data/Clean/Dat_behavioral_AB.rds")) |>
+            mutate(part = "AB")
+
+df_ida_CD <- readRDS(here("Data/Clean/Dat_behavioral_CD.rds")) |>
+            mutate(part = "CD")
+
+df_ida <- bind_rows(df_ida_AB, df_ida_CD)
+
+```
+
+```{r}
+#| label: ida-variables-grouping
+#| include: false
+
+# This section meant to group variables according to their purpose in the analysis or how client defined.
+## Below is more client defined grouping based on my understanding.
+
+
+demog_vars<-c("sex","age_exam")  # Democratic variables to characterize patients. 
+
+iop_vars<-c("iop_r","iop_l","iop_avg")  #
+
+iop_character_vars<-c("iop_r_character","iop_l_character")  #
+
+gonio_vars<-c("r1","r2","r3","r4","r5","r6","l1","l2","l3","l4","l5","l6")
+
+gonio_character_vars<-c("r1_character","r2_character","r3_character","r4_character","r5_character","r6_character","l1_character","l2_character","l3_character","l4_character","l5_character","l6_character")
+
+gonio_calculated_vars<-c("width_n_avg","width_v_avg","width_t_avg", "pl_n_avg","pl_v_avg","pl_t_avg","n_avg","v_avg","t_avg","width_r","width_l","pl_r","pl_l","width_avg","pl_avg","combined")
+
+date_vars<- c("dob","exam_date")
+
+risk_vars <- c("risk_grade")
+
+
+
+```
+
+
+## IDA: Univariable descriptions
+
+```{r }
+#| label: ida-describe-vars
+
+d <- df_ida |> 
+  # dplyr::select(any_of(demog_vars)) |> 
+ Hmisc::describe()
+
+Hmisc::html(d)
+# Hmisc::html(d, size=80, scroll=TRUE)
+
+```
+
+Note:
+
+1. 
+
+
+
+```{r }
+#| eval: false
+
+g1<-ggplot(df_ida, aes(x=week, y=distance_moved))+geom_point(alpha=0.5)+geom_smooth(se=F)+theme_bw()
+
+g2<-ggplot(df_ida, aes(x=week, y=velocity_min))+geom_point(alpha=0.5)+geom_smooth(se=F)+theme_bw()
+
+g3<-ggplot(df_ida, aes(x=vasopressor_duration))+geom_histogram(bins=100)+theme_bw()
+
+cowplot::plot_grid( g1, g2, g3,  ncol=2) 
+
+
+```
+
+
+## IDA: Multivariable descriptions
+
+We will summarize the variables by groups (infection vs control) and week. We will not do hypothesis testing here, but just look at the descriptive statistics to see if there are any differences between groups and weeks.
+
+### Velocity variables
+
+
+```{r }
+#| label: tbl-ida-multi-compare-variables
+#| tbl-cap: "Velocity variables by groups and week"
+
+s <-  Hmisc::summaryM(distance_moved+velocity_min+velocity_mean+velocity_max~week+infection, data=df_ida,groups = "infection",overall=FALSE, test = FALSE , continuous = 8)
+
+
+Hmisc::html(
+  s,
+  caption = 'Velocity variables by groups and week',
+  exclude1 = TRUE,
+  npct = 'both',
+  digits = 3,
+  pctdig =3,
+  pdig = 3, eps = 0.001, #pvalue digits
+  prmsd = TRUE,
+  brmsd = TRUE,
+  #msdsize = mu$smaller2
+  Nsize=TRUE,
+  prN = TRUE
+)
+
+```
+# Visualization
+
+
+## Velocity Variables
+
+::: {.panel-tabset}
+
+### distance_moved
+
+```{r}
+df_sub <- df_ida %>%
+  dplyr::select(week, infection, mouse_id, distance_moved) %>%
+  rename(value = distance_moved)
+
+p_linear <- ggplot(df_sub, aes(x = week, y = value, group = interaction(mouse_id, infection), color = infection)) +
+  geom_line(alpha = 0.3) +
+  geom_point(alpha = 0.3) +
+  stat_smooth(method = "lm", formula = y ~ x, aes(group = infection), color = "blue", se = FALSE) +
+  theme_bw() +
+  labs(title = "Linear Fit")
+
+p_quad <- ggplot(df_sub, aes(x = week, y = value, group = interaction(mouse_id, infection), color = infection)) +
+  geom_line(alpha = 0.3) +
+  geom_point(alpha = 0.3) +
+  stat_smooth(method = "lm", formula = y ~ poly(x, 2), aes(group = infection), color = "red", se = FALSE) +
+  theme_bw() +
+  labs(title = "Quadratic Fit")
+
+p_loess <- ggplot(df_sub, aes(x = week, y = value, group = interaction(mouse_id, infection), color = infection)) +
+  geom_line(alpha = 0.3) +
+  geom_point(alpha = 0.3) +
+  stat_smooth(method = "loess", aes(group = infection), se = FALSE) +
+  theme_bw() +
+  labs(title = "Loess Fit")
+
+p_box <- ggplot(df_sub, aes(x = factor(week), y = value, fill = infection)) +
+  geom_boxplot() +
+  theme_bw() +
+  labs(title = "Boxplot by Week", x = "Week")
+
+(p_linear | p_quad) / (p_loess | p_box)
+```
+
+### velocity_min
+
+:::
+
+# Main Data Analysis
+
+## 
+
+
+
+
+
+
+
+
